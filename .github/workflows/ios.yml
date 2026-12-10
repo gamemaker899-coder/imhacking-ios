@@ -1,0 +1,55 @@
+name: ios
+on: [workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: deps
+        run: |
+          brew install ldid
+          git clone --depth 1 https://github.com/jmpews/Dobby.git ds
+          git clone --depth 1 https://github.com/tyilo/insert_dylib.git idl
+          cd idl && xcodebuild -project insert_dylib.xcodeproj -configuration Release CODE_SIGNING_ALLOWED=NO >/dev/null
+          cp -r build/Release/insert_dylib ../insert_dylib
+
+      - name: dobby
+        run: |
+          cmake -S ds -B db -G Xcode -DCMAKE_SYSTEM_NAME=iOS \
+            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_SYSROOT=iphoneos \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
+            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
+          cmake --build db --config Release --target dobby
+          find db -name 'libdobby.a'
+
+      - name: dylib
+        run: |
+          xcrun -sdk iphoneos clang++ -arch arm64 -miphoneos-version-min=15.0 \
+            -dynamiclib -fobjc-arc -O2 -I ds/include \
+            -L "$(dirname "$(find db -name 'libdobby.a' | head -1)")" -ldobby \
+            -framework UIKit -framework Foundation -undefined dynamic_lookup \
+            -o libImHacking.dylib Tweak.mm
+
+      - name: repack
+        env:
+          BASE: ${{ vars.BASE_IPA_URL }}
+        run: |
+          curl -fL "$BASE" -o base.ipa
+          unzip -q base.ipa -d rp
+          APP="$(ls -d rp/Payload/*.app | head -1)"
+          BIN="$APP/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")"
+          mkdir -p "$APP/Frameworks"
+          cp libImHacking.dylib "$APP/Frameworks/"
+          ./insert_dylib --inplace --strip-codesig \
+            @executable_path/Frameworks/libImHacking.dylib "$BIN"
+          find "$APP" -name '*.dylib' -exec ldid -S {} \;
+          ldid -S "$BIN"
+          rm -rf "$APP/_CodeSignature"
+          ldid -S "$APP"
+          cd rp && zip -qry ../ImHacking-iOS.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ImHacking-iOS
+          path: ImHacking-iOS.ipa
