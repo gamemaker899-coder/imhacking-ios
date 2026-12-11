@@ -1,8 +1,9 @@
 name: ios
-on: [workflow_dispatch]
+on:
+  workflow_dispatch:
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
 
@@ -16,19 +17,19 @@ jobs:
 
       - name: dobby
         run: |
-          cmake -S ds -B db -G Xcode -DCMAKE_SYSTEM_NAME=iOS \
-            -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_SYSROOT=iphoneos \
-            -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0 \
-            -DCMAKE_XCODE_ATTRIBUTE_CODE_SIGNING_ALLOWED=NO
-          cmake --build db --config Release --target dobby
-          find db -name 'libdobby.a'
+          xcodebuild -project ds/Dobby.xcodeproj -target Dobby \
+            -configuration Release -sdk iphoneos ARCHS=arm64 \
+            CODE_SIGNING_ALLOWED=NO build
+          ls ds/build/Release-iphoneos
 
       - name: dylib
         run: |
           xcrun -sdk iphoneos clang++ -arch arm64 -miphoneos-version-min=15.0 \
-            -dynamiclib -fobjc-arc -O2 -I ds/include \
-            -L "$(dirname "$(find db -name 'libdobby.a' | head -1)")" -ldobby \
+            -dynamiclib -fobjc-arc -O2 \
+            -I ds/build/Release-iphoneos/Dobby.framework/Headers \
+            -F ds/build/Release-iphoneos -framework Dobby \
             -framework UIKit -framework Foundation -undefined dynamic_lookup \
+            -Wl,-rpath,@executable_path/Frameworks \
             -o libImHacking.dylib Tweak.mm
 
       - name: repack
@@ -41,9 +42,11 @@ jobs:
           BIN="$APP/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")"
           mkdir -p "$APP/Frameworks"
           cp libImHacking.dylib "$APP/Frameworks/"
+          cp -r ds/build/Release-iphoneos/Dobby.framework "$APP/Frameworks/"
           ./insert_dylib --inplace --strip-codesig \
             @executable_path/Frameworks/libImHacking.dylib "$BIN"
           find "$APP" -name '*.dylib' -exec ldid -S {} \;
+          ldid -S "$APP/Frameworks/Dobby.framework/Dobby"
           ldid -S "$BIN"
           rm -rf "$APP/_CodeSignature"
           ldid -S "$APP"
