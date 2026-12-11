@@ -1,4 +1,4 @@
-// ImHacking iOS v1 — floating console + Luau exec
+// ImHacking iOS v1 â€” floating console + Luau exec
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
 #include <pthread.h>
@@ -98,7 +98,7 @@ static int l_print(lua_State *L) {
 
 static void runScript(NSString *src) {
     lua_State *L = clientState();
-    if (!L) { uiAppend(@"no game state - join a game first"); return; }
+    if (!L) { uiAppend([NSString stringWithFormat:@"no state. states=%d n1=%p n2=%p", g_stateCount, orig_newstate, orig_lnewstate]); return; }
     P_pushcclosure(L, l_print, 0);
     P_setfield(L, GIDX, "print");
     P_settop(L, 0);
@@ -239,6 +239,7 @@ static void imh_init(void) {
     void *t2 = dlsym(RTLD_DEFAULT, "luaL_newstate");
     if (t1) DobbyHook(t1, (void*)hk_newstate, (void**)&orig_newstate);
     if (t2) DobbyHook(t2, (void*)hk_lnewstate, (void**)&orig_lnewstate);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 6 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ uiAppend([NSString stringWithFormat:@"diag t1=%p t2=%p h1=%p h2=%p", t1, t2, orig_newstate, orig_lnewstate]); });
 
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC),
                    dispatch_get_main_queue(), ^{ buildUI(); });
