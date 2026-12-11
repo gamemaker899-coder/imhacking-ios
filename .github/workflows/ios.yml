@@ -9,7 +9,6 @@ jobs:
 
       - name: deps
         run: |
-          brew install ldid
           git clone --depth 1 https://github.com/jmpews/Dobby.git ds
           git clone --depth 1 https://github.com/tyilo/insert_dylib.git idl
           cd idl && xcodebuild -project insert_dylib.xcodeproj -configuration Release CODE_SIGNING_ALLOWED=NO >/dev/null
@@ -45,11 +44,11 @@ jobs:
           cp -r ds/build/Release-iphoneos/Dobby.framework "$APP/Frameworks/"
           ./insert_dylib --inplace --strip-codesig \
             @executable_path/Frameworks/libImHacking.dylib "$BIN"
-          find "$APP" -name '*.dylib' -exec ldid -S {} \;
-          ldid -S "$APP/Frameworks/Dobby.framework/Dobby"
-          ldid -S "$BIN"
+          find "$APP" -name '*.dylib' -exec codesign -f -s - {} \;
+          codesign -f -s - "$APP/Frameworks/Dobby.framework/Dobby"
+          codesign -f -s - "$BIN"
           rm -rf "$APP/_CodeSignature"
-          ldid -S "$APP"
+          codesign -f -s - "$APP"
           cd rp && zip -qry ../ImHacking-iOS.ipa Payload
 
       - uses: actions/upload-artifact@v4
