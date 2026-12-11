@@ -9,27 +9,22 @@ jobs:
 
       - name: deps
         run: |
-          git clone --depth 1 https://github.com/jmpews/Dobby.git ds
+          curl -fsSL https://github.com/jmpews/Dobby/releases/download/latest/dobby-iphoneos-all.tar.gz -o dj.tgz
+          mkdir -p dj && tar xzf dj.tgz -C dj
+          find dj -type f
           git clone --depth 1 https://github.com/tyilo/insert_dylib.git idl
           cd idl && xcodebuild -project insert_dylib.xcodeproj -configuration Release CODE_SIGNING_ALLOWED=NO >/dev/null
           cp -r build/Release/insert_dylib ../insert_dylib
 
-      - name: dobby
-        run: |
-          xcodebuild -project ds/Dobby.xcodeproj -target Dobby \
-            -configuration Release -sdk iphoneos ARCHS=arm64 \
-            CODE_SIGNING_ALLOWED=NO build
-          ls ds/build/Release-iphoneos
-
       - name: dylib
         run: |
+          LIB="$(find dj -name 'libdobby*.a' | head -1)"
+          INC="$(dirname "$(find dj -name 'dobby.h' | head -1)")"
+          echo "lib=$LIB inc=$INC"
           xcrun -sdk iphoneos clang++ -arch arm64 -miphoneos-version-min=15.0 \
-            -dynamiclib -fobjc-arc -O2 \
-            -I ds/build/Release-iphoneos/Dobby.framework/Headers \
-            -F ds/build/Release-iphoneos -framework Dobby \
+            -dynamiclib -fobjc-arc -O2 -I "$INC" \
             -framework UIKit -framework Foundation -undefined dynamic_lookup \
-            -Wl,-rpath,@executable_path/Frameworks \
-            -o libImHacking.dylib Tweak.mm
+            -o libImHacking.dylib Tweak.mm "$LIB"
 
       - name: repack
         env:
@@ -41,11 +36,9 @@ jobs:
           BIN="$APP/$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$APP/Info.plist")"
           mkdir -p "$APP/Frameworks"
           cp libImHacking.dylib "$APP/Frameworks/"
-          cp -r ds/build/Release-iphoneos/Dobby.framework "$APP/Frameworks/"
           ./insert_dylib --inplace --strip-codesig \
             @executable_path/Frameworks/libImHacking.dylib "$BIN"
           find "$APP" -name '*.dylib' -exec codesign -f -s - {} \;
-          codesign -f -s - "$APP/Frameworks/Dobby.framework/Dobby"
           codesign -f -s - "$BIN"
           rm -rf "$APP/_CodeSignature"
           codesign -f -s - "$APP"
